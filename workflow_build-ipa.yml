@@ -1,0 +1,77 @@
+name: Build Unsigned iOS IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+
+      - name: Generate Xcode Project via XcodeGen
+        run: |
+          brew install xcodegen
+          cat << 'EOF' > project.yml
+          name: AbyssalLens
+          options:
+            bundleIdPrefix: com.kobe.abyssallens
+            deploymentTarget:
+              iOS: "16.0"
+          targets:
+            AbyssalLens:
+              type: application
+              platform: iOS
+              sources:
+                - path: BathysphereAbyssalLens
+                  excludes:
+                    - "**/Info.plist"
+              info:
+                path: BathysphereAbyssalLens/Info.plist
+                properties:
+                  CFBundleDisplayName: Abyssal Lens
+                  UILaunchScreen: {}
+                  UISupportedInterfaceOrientations:
+                    - UIInterfaceOrientationLandscapeLeft
+                    - UIInterfaceOrientationLandscapeRight
+                    - UIInterfaceOrientationPortrait
+                  UIStatusBarHidden: true
+              settings:
+                base:
+                  PRODUCT_BUNDLE_IDENTIFIER: com.kobe.abyssallens
+                  CODE_SIGN_STYLE: Manual
+                  CODE_SIGNING_ALLOWED: NO
+                  CODE_SIGNING_REQUIRED: NO
+                  TARGETED_DEVICE_FAMILY: "1,2"
+          EOF
+          xcodegen generate
+
+      - name: Build iOS App & Package IPA
+        run: |
+          xcodebuild clean build \
+            -project AbyssalLens.xcodeproj \
+            -scheme AbyssalLens \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            AD_HOC_CODE_SIGNING_ALLOWED=NO
+
+          APP_PATH=$(find build/DerivedData/Build/Products/Release-iphoneos -name "AbyssalLens.app" -print -quit)
+          test -n "$APP_PATH"
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -r -y AbyssalLens-unsigned.ipa Payload
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AbyssalLens-ipa
+          path: AbyssalLens-unsigned.ipa
